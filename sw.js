@@ -1,5 +1,5 @@
 // Service worker de App Familia: funciona sin conexión (archivos de la app) y muestra las notificaciones push.
-const CACHE = 'familia-v3';
+const CACHE = 'familia-v4';
 const ARCHIVOS = ['./', './index.html', './styles.css', './app.js', './config.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png'];
 
@@ -21,7 +21,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-cache' })
       .then((res) => { const copia = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copia)); return res; })
       .catch(() => caches.match(e.request).then((r) => r || caches.match('./index.html')))
   );
