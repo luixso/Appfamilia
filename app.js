@@ -134,6 +134,7 @@ async function run(promise, okMsg) {
 const persona = (id) => S.personas.find((p) => p.id === id);
 const adultos = () => S.personas.filter((p) => p.tipo === 'adulto');
 const juli = () => S.personas.find((p) => p.tipo === 'nena');
+const esDeJuli = (t) => persona(t.responsable_id)?.tipo === 'nena';
 const kid = () => esc(juli()?.nombre || 'la nena');
 const LS = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -221,7 +222,7 @@ const PANTALLAS = {
     const d = hoy(), manana = addDays(d, 1);
     const traslados = S.eventos.filter((e) => (e.fecha === d || e.fecha === manana) && (e.lleva_id || e.busca_id));
     const deHoy = S.eventos.filter((e) => e.fecha === d);
-    const tareas = S.tareas.filter((t) => tareaToca(t, d));
+    const tareas = S.tareas.filter((t) => !esDeJuli(t) && tareaToca(t, d));
     const venc = S.vencimientos.filter((v) => !v.hecho && diff(v.fecha, d) <= Math.max(v.aviso_dias, 15)).slice(0, 2);
     const pendComp = S.compras.filter((c) => !c.comprado).length;
     const cena = S.menu.find((m) => m.dia === dow(d));
@@ -291,7 +292,8 @@ const PANTALLAS = {
 
   tareas() {
     const d = hoy();
-    const visibles = S.tareas.filter((t) => S.filtro === 'todos' || t.responsable_id === S.filtro);
+    // Las tareas de Juli solo aparecen con su filtro (y en su pantalla), no en "Todos"
+    const visibles = S.tareas.filter((t) => S.filtro === 'todos' ? !esDeJuli(t) : t.responsable_id === S.filtro);
     const terminadas = visibles.filter((t) => t.repeticion === 'unica' && t.hecha_en && t.hecha_en < d);
     const activas = visibles.filter((t) => !terminadas.includes(t))
       .sort((a, b) => (a.hecha_en === d) - (b.hecha_en === d) || tareaToca(b, d) - tareaToca(a, d));

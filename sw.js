@@ -1,5 +1,5 @@
 // Service worker de App Familia: funciona sin conexión (archivos de la app) y muestra las notificaciones push.
-const CACHE = 'familia-v6';
+const CACHE = 'familia-v7';
 const ARCHIVOS = ['./', './index.html', './styles.css', './app.js', './config.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png'];
 
