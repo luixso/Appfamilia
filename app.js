@@ -64,7 +64,7 @@ const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const S = {
   session: null, me: null, screen: 'hoy', day: hoy(), week: 0, filtro: 'todos', verHechas: false,
   personas: [], eventos: [], tareas: [], compras: [], vencimientos: [], menu: [], contactos: [], notas: [],
-  nena: [], premio: null, notifs: []
+  premio: null, notifs: []
 };
 
 const QUERIES = {
@@ -76,11 +76,10 @@ const QUERIES = {
   menu: () => sb.from('menu').select('*').order('dia'),
   contactos: () => sb.from('contactos').select('*').order('nombre'),
   notas: () => sb.from('notas').select('*').order('created_at', { ascending: false }),
-  nena_tareas: () => sb.from('nena_tareas').select('*').order('orden'),
   premio: () => sb.from('premio').select('*').eq('id', 1).maybeSingle(),
   notificaciones: () => sb.from('notificaciones').select('*').order('created_at', { ascending: false }).limit(50)
 };
-const KEY = { nena_tareas: 'nena', notificaciones: 'notifs' };
+const KEY = { notificaciones: 'notifs' };
 
 async function refresh(table) {
   const { data, error } = await QUERIES[table]();
@@ -102,7 +101,7 @@ function subscribe() {
   channel = sb.channel('familia');
   Object.keys(QUERIES).forEach((table) => {
     channel.on('postgres_changes', { event: '*', schema: 'public', table }, (payload) => {
-      if (table === 'notificaciones' && payload.eventType === 'INSERT' && S.me && payload.new.para_persona_id === S.me.id) {
+      if (!modoJuli && table === 'notificaciones' && payload.eventType === 'INSERT' && S.me && payload.new.para_persona_id === S.me.id) {
         toast(payload.new.texto);
       }
       pendientes.add(table);
@@ -134,7 +133,17 @@ async function run(promise, okMsg) {
 // ---------------------------------------------------------------- helpers de dominio
 const persona = (id) => S.personas.find((p) => p.id === id);
 const adultos = () => S.personas.filter((p) => p.tipo === 'adulto');
-const kid = () => esc(S.personas.find((p) => p.tipo === 'nena')?.nombre || 'la nena');
+const juli = () => S.personas.find((p) => p.tipo === 'nena');
+const kid = () => esc(juli()?.nombre || 'la nena');
+const LS = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }
+};
+let modoJuli = LS.get('modoJuli') === '1';
+async function hashPin(pin) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('familia:' + pin));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 const chip = (id, prefijo = '') => {
   const p = persona(id);
   if (!p) return '';
@@ -179,6 +188,11 @@ function render() {
   // conservar foco y texto de un input mientras se redibuja
   const act = document.activeElement;
   const keep = act && act.id && appEl.contains(act) ? { id: act.id, v: act.value, s: act.selectionStart } : null;
+
+  if (modoJuli) {
+    appEl.innerHTML = `<main class="modo-juli">${PANTALLAS.nena()}</main>`;
+    return;
+  }
 
   const d = hoy();
   const sinLeer = S.notifs.filter((n) => !n.leida).length;
@@ -388,23 +402,37 @@ const PANTALLAS = {
 
   nena() {
     const d = hoy();
+    const j = juli();
     const p = S.premio || { estrellas: 0, meta: 10, descripcion: '' };
     const pct = Math.min(100, Math.round((p.estrellas / Math.max(p.meta, 1)) * 100));
-    return `<button class="btn-ghost volver" data-a="go" data-s="mas">‹ Volver a Más</button>
+    const tareas = j ? S.tareas.filter((t) => t.responsable_id === j.id && tareaToca(t, d)) : [];
+    const hechas = tareas.filter((t) => t.hecha_en === d).length;
+    const premioListo = p.estrellas >= p.meta;
+    return `${modoJuli ? '' : '<button class="btn-ghost volver" data-a="go" data-s="mas">‹ Volver a Más</button>'}
     <section class="nena-hero">
-      <span style="font-size:24px;font-weight:900">¡Hola, ${kid()}!</span>
+      ${modoJuli ? `<span style="font-weight:700;opacity:.85">${fechaLarga(d)}</span>` : ''}
+      <span style="font-size:26px;font-weight:900">¡Hola, ${kid()}!</span>
       <span class="estrellas">★ ${p.estrellas}</span>
       <span style="font-weight:700">Con ${p.meta} estrellas: ${esc(p.descripcion)}</span>
       <div class="barra-premio"><div style="width:${pct}%"></div></div>
-      ${p.estrellas >= p.meta ? '<button class="btn-ghost" style="background:#FFD24D;color:#2B2320" data-a="canjear">¡Canjear premio!</button>' : ''}
+      ${premioListo ? (modoJuli
+        ? '<span style="font-weight:900;font-size:18px">¡Llegaste! Pedile el premio a tus papás 🎉</span>'
+        : '<button class="btn-ghost" style="background:#FFD24D;color:#2B2320" data-a="canjear">¡Canjear premio!</button>') : ''}
     </section>
-    ${S.nena.map((t) => `<button class="nena-btn${t.hecha_en === d ? ' ok' : ''}" data-a="marcarNena" data-id="${t.id}" aria-pressed="${t.hecha_en === d}">
-      <span class="e">★</span>${esc(t.titulo)}</button>`).join('')}
+    ${tareas.length ? `<p class="seccion">MIS TAREAS DE HOY · ${hechas} DE ${tareas.length}</p>` : ''}
+    ${tareas.length && hechas === tareas.length ? '<div class="festejo">¡Terminaste todo por hoy! 🎉</div>' : ''}
+    ${tareas.map((t) => { const ok = t.hecha_en === d;
+      return `<button class="nena-btn${ok ? ' ok' : ''}" data-a="toggleTarea" data-id="${t.id}" aria-pressed="${ok}">
+      <span class="e">★</span>${esc(t.titulo)}</button>`; }).join('')}
+    ${tareas.length ? '' : '<p class="vacio" style="text-align:center;padding:10px 0">Hoy no tenés tareas. ¡Día libre!</p>'}
+    ${modoJuli ? '<button class="btn-ghost salir-juli" data-a="salirJuli">🔒 Salir</button>' : `
     <p class="seccion">PARA ${adultos().map((a) => esc(a.nombre).toUpperCase()).join(' Y ')}</p>
     <div class="grid2">
-      <button class="btn-ghost" data-a="editListaNena">Editar tareas</button>
-      <button class="btn-ghost" data-a="editPremio">Editar premio</button>
-    </div>`;
+      <button class="btn-ghost" data-a="tareasJuli">Tareas de ${kid()}</button>
+      <button class="btn-ghost" data-a="editPremio">Premio y PIN</button>
+      <button class="btn-ghost" style="grid-column:span 2" data-a="activarJuli">Activar modo ${kid()} en este dispositivo</button>
+    </div>
+    <p class="chico" style="margin:0">Las tareas de ${kid()} se cargan en Quehaceres. Cada una que marca suma una estrella.</p>`}`;
   }
 };
 
@@ -460,7 +488,7 @@ function campo(f) {
     return `<label class="field"${show}><span>${esc(f.label)}</span><textarea name="${f.name}" placeholder="${esc(f.placeholder || '')}">${esc(val)}</textarea></label>`;
   }
   return `<label class="field"${show}><span>${esc(f.label)}</span><input name="${f.name}" type="${f.type || 'text'}" value="${esc(val)}"
-    ${f.required ? 'required' : ''} ${f.min != null ? `min="${f.min}"` : ''} placeholder="${esc(f.placeholder || '')}" autocomplete="off"></label>`;
+    ${f.required ? 'required' : ''} ${f.min != null ? `min="${f.min}"` : ''} ${f.inputmode ? `inputmode="${f.inputmode}"` : ''} ${f.maxlength ? `maxlength="${f.maxlength}"` : ''} placeholder="${esc(f.placeholder || '')}" autocomplete="off"></label>`;
 }
 
 function abrirForm({ titulo, campos, onSave, onDelete }) {
@@ -598,28 +626,6 @@ function formContacto(c = {}) {
   });
 }
 
-function formNenaTarea(t = {}) {
-  abrirForm({
-    titulo: (t.id ? 'Editar tarea de ' : 'Nueva tarea de ') + (S.personas.find((p) => p.tipo === 'nena')?.nombre || 'la nena'),
-    campos: [
-      { name: 'titulo', label: 'Tarea', value: t.titulo, required: true },
-      { name: 'orden', label: 'Orden en la lista', type: 'number', value: t.orden ?? S.nena.length + 1 }
-    ],
-    onSave: async (v) => {
-      v.orden = v.orden ?? 0;
-      await run(t.id ? sb.from('nena_tareas').update(v).eq('id', t.id) : sb.from('nena_tareas').insert(v));
-      await refresh('nena_tareas');
-    },
-    onDelete: t.id ? async () => { await run(sb.from('nena_tareas').delete().eq('id', t.id)); await refresh('nena_tareas'); } : null
-  });
-}
-
-function panelListaNena() {
-  abrirPanel(`<div class="sheet-head"><h2>Tareas de ${kid()}</h2><button class="btn-ghost" data-a="cerrar">Cerrar</button></div>
-    ${S.nena.map((t) => `<button class="item linkbtn fila" data-a="editNena" data-id="${t.id}"><span class="t" style="flex:1">${esc(t.titulo)}</span><span class="chico">Editar</span></button>`).join('')}
-    <button class="btn-nuevo" data-a="nuevaNena">+ Agregar tarea</button>`);
-}
-
 function formPremio() {
   const p = S.premio || {};
   abrirForm({
@@ -627,10 +633,17 @@ function formPremio() {
     campos: [
       { name: 'descripcion', label: 'Premio', value: p.descripcion, required: true },
       { name: 'meta', label: 'Estrellas necesarias', type: 'number', min: 1, value: p.meta ?? 10 },
-      { name: 'estrellas', label: 'Estrellas actuales', type: 'number', min: 0, value: p.estrellas ?? 0 }
+      { name: 'estrellas', label: 'Estrellas actuales', type: 'number', min: 0, value: p.estrellas ?? 0 },
+      { name: 'pin', label: p.pin_hash ? 'Cambiar PIN del modo Juli (dejar vacío para no cambiarlo)' : 'PIN del modo Juli (4 números)',
+        type: 'password', inputmode: 'numeric', maxlength: 4 }
     ],
     onSave: async (v) => {
-      await run(sb.from('premio').upsert({ id: 1, descripcion: v.descripcion, meta: v.meta ?? 10, estrellas: v.estrellas ?? 0 }));
+      const datos = { id: 1, descripcion: v.descripcion, meta: v.meta ?? 10, estrellas: v.estrellas ?? 0 };
+      if (v.pin) {
+        if (!/^\d{4}$/.test(v.pin)) { toast('El PIN tiene que ser de 4 números'); throw new Error('pin'); }
+        datos.pin_hash = await hashPin(v.pin);
+      }
+      await run(sb.from('premio').upsert(datos));
       await refresh('premio');
     }
   });
@@ -703,6 +716,7 @@ const ACC = {
     const done = t.hecha_en === d || (t.repeticion === 'unica' && !!t.hecha_en);
     t.hecha_en = done ? null : d; render();
     await run(sb.from('tareas').update({ hecha_en: t.hecha_en }).eq('id', t.id));
+    if (persona(t.responsable_id)?.tipo === 'nena') { await refresh('premio'); render(); }
   },
   editTarea: (ds) => formTarea(S.tareas.find((x) => x.id === ds.id)),
   borrarTarea: async (ds) => {
@@ -711,7 +725,7 @@ const ACC = {
     S.tareas = S.tareas.filter((x) => x.id !== t.id); render();
     await run(sb.from('tareas').delete().eq('id', t.id), 'Tarea eliminada');
   },
-  nuevaTarea: () => formTarea({ responsable_id: S.filtro !== 'todos' ? S.filtro : S.me.id }),
+  nuevaTarea: () => formTarea({ responsable_id: S.filtro !== 'todos' ? S.filtro : S.me.id, repeticion: persona(S.filtro)?.tipo === 'nena' ? 'diaria' : undefined }),
   borrarTerminadas: async () => {
     const ids = S.tareas.filter((t) => t.repeticion === 'unica' && t.hecha_en && t.hecha_en < hoy()).map((t) => t.id);
     if (!ids.length || !confirm(`¿Borrar ${ids.length} tareas terminadas?`)) return;
@@ -757,18 +771,45 @@ const ACC = {
     await run(sb.from('notas').delete().eq('id', ds.id)); await refresh('notas'); render();
   },
 
-  marcarNena: async (ds) => {
-    await run(sb.rpc('marcar_nena', { p_id: ds.id }));
-    await Promise.all([refresh('nena_tareas'), refresh('premio')]); render();
-  },
   canjear: async () => {
     if (!confirm('¿Canjear el premio? Se descuentan las estrellas.')) return;
     await run(sb.rpc('canjear_premio'), '¡Premio canjeado! 🎉');
     await refresh('premio'); render();
   },
-  editListaNena: () => panelListaNena(),
-  editNena: (ds) => formNenaTarea(S.nena.find((x) => x.id === ds.id)),
-  nuevaNena: () => formNenaTarea(),
+  tareasJuli: () => { S.filtro = juli()?.id || 'todos'; S.screen = 'tareas'; window.scrollTo(0, 0); render(); },
+  activarJuli: () => {
+    const entrar = () => { modoJuli = true; LS.set('modoJuli', '1'); S.screen = 'nena'; window.scrollTo(0, 0); render(); };
+    if (S.premio?.pin_hash) {
+      if (confirm(`Este dispositivo va a quedar en el modo ${juli()?.nombre || 'Juli'}. Para salir se pide el PIN. ¿Seguimos?`)) entrar();
+      return;
+    }
+    abrirForm({
+      titulo: 'Elegí un PIN para salir del modo ' + (juli()?.nombre || 'Juli'),
+      campos: [
+        { name: 'pin', label: 'PIN (4 números)', type: 'password', inputmode: 'numeric', maxlength: 4, required: true },
+        { name: 'pin2', label: 'Repetir PIN', type: 'password', inputmode: 'numeric', maxlength: 4, required: true }
+      ],
+      onSave: async (v) => {
+        if (!/^\d{4}$/.test(v.pin || '')) { toast('El PIN tiene que ser de 4 números'); throw new Error('pin'); }
+        if (v.pin !== v.pin2) { toast('Los PIN no coinciden'); throw new Error('pin'); }
+        await run(sb.from('premio').update({ pin_hash: await hashPin(v.pin) }).eq('id', 1));
+        await refresh('premio');
+        setTimeout(entrar, 0);
+      }
+    });
+  },
+  salirJuli: () => {
+    abrirForm({
+      titulo: 'PIN para salir',
+      campos: [{ name: 'pin', label: 'PIN', type: 'password', inputmode: 'numeric', maxlength: 4, required: true }],
+      onSave: async (v) => {
+        await refresh('premio');
+        // sin PIN guardado (por ejemplo, si se borró) se deja salir para no quedar trabado
+        if (S.premio?.pin_hash && (await hashPin(v.pin || '')) !== S.premio.pin_hash) { toast('PIN incorrecto'); throw new Error('pin'); }
+        modoJuli = false; LS.set('modoJuli', null); S.screen = 'mas';
+      }
+    });
+  },
   editPremio: () => formPremio(),
 
   editPersonas: () => panelPersonas(),
