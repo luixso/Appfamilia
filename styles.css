@@ -109,3 +109,7 @@ nav.tabs button.sel { color: var(--acento); }
 .login .logo { font-size: 40px; font-weight: 900; }
 .login .logo span { color: var(--acento); }
 :focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; }
+
+.icono { width: 40px; height: 40px; flex-shrink: 0; border-radius: 20px; border: 0; background: var(--gris); color: #4A3D36; display: flex; align-items: center; justify-content: center; padding: 0; }
+.icono.rojo { background: #FDE2DC; color: var(--rojo); }
+.fila .icono + .icono { margin-left: -6px; }

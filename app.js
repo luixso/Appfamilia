@@ -29,7 +29,9 @@ const ICON = {
   tareas: '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
   compras: '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.5 12h11L21 7H6"/>',
   mas: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
-  ok: '<path d="M5 12l5 5 9-10"/>'
+  ok: '<path d="M5 12l5 5 9-10"/>',
+  lapiz: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  basura: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>'
 };
 const svg = (k, size = 24, color = 'currentColor', w = 2) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
@@ -132,6 +134,7 @@ async function run(promise, okMsg) {
 // ---------------------------------------------------------------- helpers de dominio
 const persona = (id) => S.personas.find((p) => p.id === id);
 const adultos = () => S.personas.filter((p) => p.tipo === 'adulto');
+const kid = () => esc(S.personas.find((p) => p.tipo === 'nena')?.nombre || 'la nena');
 const chip = (id, prefijo = '') => {
   const p = persona(id);
   if (!p) return '';
@@ -166,7 +169,7 @@ function checkBtn(action, id, done, color, label, cuadrado = false) {
 
 // ---------------------------------------------------------------- pantallas
 const TITULOS = { hoy: '', agenda: 'Agenda', tareas: 'Quehaceres', compras: 'Compras', mas: 'Más', tramites: 'Trámites',
-  menu: 'Menú semanal', contactos: 'Contactos y notas', nena: 'Vista de la nena' };
+  menu: 'Menú semanal', contactos: 'Contactos y notas', nena: '' };
 const SUB = ['tramites', 'menu', 'contactos', 'nena'];
 
 function render() {
@@ -179,7 +182,7 @@ function render() {
 
   const d = hoy();
   const sinLeer = S.notifs.filter((n) => !n.leida).length;
-  const titulo = S.screen === 'hoy' ? `Hola, ${esc(S.me.nombre)}` : TITULOS[S.screen];
+  const titulo = S.screen === 'hoy' ? `Hola, ${esc(S.me.nombre)}` : S.screen === 'nena' ? `Vista de ${kid()}` : TITULOS[S.screen];
   const tab = (id, label) => `<button data-a="go" data-s="${id}" class="${S.screen === id || (id === 'mas' && SUB.includes(S.screen)) ? 'sel' : ''}">${svg(id)}${label}</button>`;
 
   appEl.innerHTML = `
@@ -322,7 +325,7 @@ const PANTALLAS = {
         <span class="s" style="color:#7A4F00">${planeadas} de 7 cenas</span></button>
       <button class="tile" data-a="go" data-s="contactos" style="background:#E3EEFA"><span class="v">Contactos y notas</span>
         <span class="s" style="color:#1E5FA8">${S.contactos.length} contactos</span></button>
-      <button class="tile" data-a="go" data-s="nena" style="background:#F1E6F8"><span class="v">Vista de la nena</span>
+      <button class="tile" data-a="go" data-s="nena" style="background:#F1E6F8"><span class="v">Vista de ${kid()}</span>
         <span class="s" style="color:#7B3FA0">★ ${S.premio?.estrellas ?? 0} estrellas</span></button>
       ${GASTOS_URL ? `<a class="tile ancho" href="${esc(GASTOS_URL)}" target="_blank" rel="noopener"><span class="v">App de gastos</span><span style="font-weight:800;color:var(--naranja)">Abrir ↗</span></a>` : ''}
     </div>
@@ -389,7 +392,7 @@ const PANTALLAS = {
     const pct = Math.min(100, Math.round((p.estrellas / Math.max(p.meta, 1)) * 100));
     return `<button class="btn-ghost volver" data-a="go" data-s="mas">‹ Volver a Más</button>
     <section class="nena-hero">
-      <span style="font-size:24px;font-weight:900">¡Hola, campeona!</span>
+      <span style="font-size:24px;font-weight:900">¡Hola, ${kid()}!</span>
       <span class="estrellas">★ ${p.estrellas}</span>
       <span style="font-weight:700">Con ${p.meta} estrellas: ${esc(p.descripcion)}</span>
       <div class="barra-premio"><div style="width:${pct}%"></div></div>
@@ -397,7 +400,7 @@ const PANTALLAS = {
     </section>
     ${S.nena.map((t) => `<button class="nena-btn${t.hecha_en === d ? ' ok' : ''}" data-a="marcarNena" data-id="${t.id}" aria-pressed="${t.hecha_en === d}">
       <span class="e">★</span>${esc(t.titulo)}</button>`).join('')}
-    <p class="seccion">PARA PAPÁ Y MAMÁ</p>
+    <p class="seccion">PARA ${adultos().map((a) => esc(a.nombre).toUpperCase()).join(' Y ')}</p>
     <div class="grid2">
       <button class="btn-ghost" data-a="editListaNena">Editar tareas</button>
       <button class="btn-ghost" data-a="editPremio">Editar premio</button>
@@ -412,9 +415,10 @@ function filaTarea(t, d, editable = false) {
   return `<div class="fila${done ? ' hecho' : ''}">
     ${checkBtn('toggleTarea', t.id, done, color, 'Marcar hecha: ' + t.titulo)}
     ${editable ? `<button class="txt linkbtn" data-a="editTarea" data-id="${t.id}">` : '<span class="txt">'}
-      <span class="t">${esc(t.titulo)}</span>${editable ? `<span class="chico">${textoRepeticion(t)}${por}</span>` : ''}
+      <span class="t">${esc(t.titulo)}</span>${editable ? `<span class="chips" style="align-items:center">${chip(t.responsable_id)}<span class="chico">${textoRepeticion(t)}${por}</span></span>` : ''}
     ${editable ? '</button>' : '</span>'}
-    ${chip(t.responsable_id)}</div>`;
+    ${editable ? `<button class="icono" data-a="editTarea" data-id="${t.id}" aria-label="Modificar ${esc(t.titulo)}">${svg('lapiz', 20)}</button>
+      <button class="icono rojo" data-a="borrarTarea" data-id="${t.id}" aria-label="Eliminar ${esc(t.titulo)}">${svg('basura', 20)}</button>` : chip(t.responsable_id)}</div>`;
 }
 
 // ---------------------------------------------------------------- login
@@ -596,7 +600,7 @@ function formContacto(c = {}) {
 
 function formNenaTarea(t = {}) {
   abrirForm({
-    titulo: t.id ? 'Editar tarea de la nena' : 'Nueva tarea de la nena',
+    titulo: (t.id ? 'Editar tarea de ' : 'Nueva tarea de ') + (S.personas.find((p) => p.tipo === 'nena')?.nombre || 'la nena'),
     campos: [
       { name: 'titulo', label: 'Tarea', value: t.titulo, required: true },
       { name: 'orden', label: 'Orden en la lista', type: 'number', value: t.orden ?? S.nena.length + 1 }
@@ -611,7 +615,7 @@ function formNenaTarea(t = {}) {
 }
 
 function panelListaNena() {
-  abrirPanel(`<div class="sheet-head"><h2>Tareas de la nena</h2><button class="btn-ghost" data-a="cerrar">Cerrar</button></div>
+  abrirPanel(`<div class="sheet-head"><h2>Tareas de ${kid()}</h2><button class="btn-ghost" data-a="cerrar">Cerrar</button></div>
     ${S.nena.map((t) => `<button class="item linkbtn fila" data-a="editNena" data-id="${t.id}"><span class="t" style="flex:1">${esc(t.titulo)}</span><span class="chico">Editar</span></button>`).join('')}
     <button class="btn-nuevo" data-a="nuevaNena">+ Agregar tarea</button>`);
 }
@@ -701,6 +705,12 @@ const ACC = {
     await run(sb.from('tareas').update({ hecha_en: t.hecha_en }).eq('id', t.id));
   },
   editTarea: (ds) => formTarea(S.tareas.find((x) => x.id === ds.id)),
+  borrarTarea: async (ds) => {
+    const t = S.tareas.find((x) => x.id === ds.id); if (!t) return;
+    if (!confirm(`¿Eliminar «${t.titulo}»?`)) return;
+    S.tareas = S.tareas.filter((x) => x.id !== t.id); render();
+    await run(sb.from('tareas').delete().eq('id', t.id), 'Tarea eliminada');
+  },
   nuevaTarea: () => formTarea({ responsable_id: S.filtro !== 'todos' ? S.filtro : S.me.id }),
   borrarTerminadas: async () => {
     const ids = S.tareas.filter((t) => t.repeticion === 'unica' && t.hecha_en && t.hecha_en < hoy()).map((t) => t.id);
