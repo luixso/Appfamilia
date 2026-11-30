@@ -1,10 +1,13 @@
 // Service worker de App Familia: funciona sin conexión (archivos de la app) y muestra las notificaciones push.
-const CACHE = 'familia-v1';
+const CACHE = 'familia-v2';
 const ARCHIVOS = ['./', './index.html', './styles.css', './app.js', './config.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARCHIVOS)).then(() => self.skipWaiting()));
+  // Se guarda cada archivo por separado: si falta uno, el resto igual queda y la app se puede instalar.
+  e.waitUntil(caches.open(CACHE)
+    .then((c) => Promise.all(ARCHIVOS.map((a) => c.add(a).catch((err) => console.warn('No se pudo guardar', a, err)))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

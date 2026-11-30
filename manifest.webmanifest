@@ -3,6 +3,7 @@
   "short_name": "Familia",
   "description": "Agenda, quehaceres, compras y vencimientos de la familia",
   "lang": "es-AR",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
